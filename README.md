@@ -99,11 +99,14 @@ there on everything is 64-bit code:
   registers as the ABI requires. SSE is enabled at boot for the C code.
 * The C code is built with `-mno-red-zone`, because interrupts share the
   kernel stack.
+* Sources are `src/*.S` (GNU as) with shared constants in `src/constants.h`.
 
 ### Building
 
-A regular x86-64 GCC and binutils (e.g. the host toolchain on x86-64 Linux)
-plus NASM is all you need:
+The assembly is written for the GNU assembler (`as`, Intel syntax via
+`.intel_syntax noprefix`) and is run through the C preprocessor by `gcc`, so a
+regular x86-64 GCC and binutils (e.g. the host toolchain on x86-64 Linux) is
+all you need. NASM is no longer required.
 
 ```
 make            # mineassemble.bin (bootable) and mineassemble.elf (symbols)

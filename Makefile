@@ -2,7 +2,6 @@
 # or an x86_64-elf cross compiler)
 CC=gcc
 LD=ld
-ASM=nasm
 
 CFLAGS:=-std=c99 -MMD
 CFLAGS+=-m64 -mcmodel=small -mno-red-zone -fno-pie -fno-asynchronous-unwind-tables
@@ -13,12 +12,12 @@ CFLAGS+=-ffreestanding -nostdlib -nostdinc -fno-builtin -nostartfiles -nodefault
 LDFLAGS=-m elf_x86_64 -nostdlib -z max-page-size=0x1000 --no-warn-rwx-segments
 LDLIBS=
 
-ASMFLAGS=-felf64 -isrc/
-ASMFLAGS+=-g -Fdwarf
+# Assembly sources are GNU as (Intel syntax) run through the C preprocessor
+ASFLAGS=-m64 -g -MMD -Isrc/
 
 CSRCS=$(wildcard src/*.c)
-ASMSRCS=$(wildcard src/*.asm)
-OBJS=$(CSRCS:.c=.o) $(ASMSRCS:.asm=.o)
+ASMSRCS=$(wildcard src/*.S)
+OBJS=$(CSRCS:.c=.o) $(ASMSRCS:.S=.o)
 DEPS=$(OBJS:.o=.d)
 
 .PHONY: all clean
@@ -29,8 +28,8 @@ all: mineassemble.bin mineassemble.elf
 mineassemble.%: src/%.ld $(OBJS)
 	$(LD) $(LDFLAGS) -o $@ -T $^ $(LDLIBS)
 
-%.o: %.asm
-	$(ASM) $(ASMFLAGS) -MD $(@:.o=.d) -o $@ $<
+%.o: %.S
+	$(CC) $(ASFLAGS) -c -o $@ $<
 
 -include $(DEPS)
 
