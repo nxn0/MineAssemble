@@ -2,7 +2,7 @@
 ; This file contains all code related to the player state
 ;
 
-[bits 32]
+[bits 64]
 
 global set_pos, set_view
 
@@ -35,22 +35,18 @@ section .bss
 section .text
 
     ; void set_pos(float x, float y, float z)
-    ; Set player position
+    ; Set player position (x in xmm0, y in xmm1, z in xmm2)
     set_pos:
-        mov eax, [esp + 4]
-        mov [playerPos + 0], eax  ; x -> playerPos.x
-        mov eax, [esp + 8]
-        mov [playerPos + 4], eax  ; y -> playerPos.y
-        mov eax, [esp + 12]
-        mov [playerPos + 8], eax  ; z -> playerPos.z
+        movss [playerPos + 0], xmm0 ; x -> playerPos.x
+        movss [playerPos + 4], xmm1 ; y -> playerPos.y
+        movss [playerPos + 8], xmm2 ; z -> playerPos.z
 
         ret
 
     ; void set_view(float pitch, float yaw)
-    ; Set player view pitch and yaw
+    ; Set player view pitch and yaw (pitch in xmm0, yaw in xmm1)
     set_view:
-        mov eax, [esp + 4]
-        mov [pitch], eax ; p param -> pitch
+        movss [pitch], xmm0 ; p param -> pitch
 
         ; Limit pitch between -pi/2 and pi/2
         fld dword [pitch]
@@ -67,7 +63,7 @@ section .text
         fld dword [neg_half_pi]
         fstp dword [pitch]
     .pitch_ok:
-        fstp dword [esp - 4] ; Discard original pitch still on stack
+        fstp st0 ; Discard original pitch still on stack
 
         ; Calculate pitch sin/cos
         fld dword [pitch]
@@ -81,7 +77,6 @@ section .text
         fstp dword [yawC]
         fstp dword [yawS]
 
-        mov eax, [esp + 8]
-        mov [yaw], eax ; y param -> yaw
+        movss [yaw], xmm1 ; y param -> yaw
 
         ret

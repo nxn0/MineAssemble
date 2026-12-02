@@ -2,7 +2,7 @@
 ; This file contains the game initialization and main loop code
 ;
 
-[bits 32]
+[bits 64]
 
 global main
 
@@ -18,11 +18,11 @@ section .data
 section .text
 
     main:
-        push ebp
-        mov ebp, esp
+        push rbp
+        mov rbp, rsp
 
-        ; Make room for deltaTime variable
-        sub esp, 4
+        ; Make room for deltaTime variable (keeps stack 16 byte aligned)
+        sub rsp, 16
 
         ; Initialize world array
         call init_world
@@ -39,12 +39,11 @@ section .text
         fsub
         fld dword [msPerSecond]
         fdiv
-        fstp dword [ebp - 4]
+        fstp dword [rbp - 4]
 
         ; Update world state
-        push dword [ebp - 4]
+        movss xmm0, [rbp - 4]
         call update
-        add esp, 4
 
         ; Save last update time
         mov eax, [time]

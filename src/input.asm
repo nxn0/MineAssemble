@@ -2,7 +2,7 @@
 ; This file contains all functions related to input handling
 ;
 
-[bits 32]
+[bits 64]
 
 %include "constants.asm"
 
@@ -17,93 +17,90 @@ section .text
     ; void handle_input()
     ; Handle input of all key events
     handle_input:
-        push dword KEY_UP
+        sub rsp, 8 ; Keep stack 16 byte aligned for calls
+
+        mov edi, KEY_UP
         call handle_key
 
-        mov dword [esp], KEY_DOWN
+        mov edi, KEY_DOWN
         call handle_key
 
-        mov dword [esp], KEY_LEFT
+        mov edi, KEY_LEFT
         call handle_key
 
-        mov dword [esp], KEY_RIGHT
+        mov edi, KEY_RIGHT
         call handle_key
 
-        mov dword [esp], KEY_SPACE
+        mov edi, KEY_SPACE
         call handle_key
 
-        mov dword [esp], KEY_Q
+        mov edi, KEY_Q
         call handle_key
 
-        mov dword [esp], KEY_E
+        mov edi, KEY_E
         call handle_key
 
-        mov dword [esp], KEY_ESC
+        mov edi, KEY_ESC
         call handle_key
 
-        add esp, 4
+        add rsp, 8
 
         ret
 
     ; void handle_collision(vec3 pos, vec3* velocity)
     ; Adjust velocity to prevent any collisions
+    ; pos.x/pos.y in xmm0 (low 64 bits), pos.z in xmm1, velocity pointer in rdi
     handle_collision:
-        push ebp
-        mov ebp, esp
+        push rbp
+        mov rbp, rsp
+        push rbx
 
-        ; Allocate space for hit info struct
-        sub esp, 32
+        ; Allocate space for hit info struct at [rbp - 48]
+        sub rsp, 40
+
+        ; Keep velocity pointer in a callee-saved register
+        mov rbx, rdi
 
         ; Trace ray with velocity as direction to check for collision
-        mov eax, ebp
-        sub eax, 32
-        push eax ; Pointer to hit info struct
-
-        mov eax, [ebp + 20] ; velocity pointer
-        push dword [eax + 8] ; Copy of velocity vec3 (in reverse because stack grows downwards)
-        push dword [eax + 4]
-        push dword [eax + 0]
-
-        push dword [ebp + 16] ; Copy of pos vec3
-        push dword [ebp + 12]
-        push dword [ebp + 8]
+        ; raytrace(pos = xmm0:xmm1, dir = xmm2:xmm3, info = rdi)
+        movsd xmm2, [rbx + 0] ; velocity.x, velocity.y
+        movss xmm3, [rbx + 8] ; velocity.z
+        lea rdi, [rbp - 48] ; Pointer to hit info struct
 
         call raytrace
 
-        add esp, 28
-
         ; Check for hit
-        cmp byte [ebp - 32], 1
+        cmp byte [rbp - 48], 1
         jne .finish
 
         ; Check if distance is < 0.1
         fld dword [colTolerance]
-        fld dword [ebp - 4]
+        fld dword [rbp - 20] ; hit.dist
         fcomip
-        fstp dword [ebp + 8] ; Discard colTolerance still on stack by writing over now unused pos
+        fstp st0 ; Discard colTolerance still on stack
         jae .finish
 
         ; Correct velocity to create sliding motion over surface
 
         mov ecx, [zero] ; floating point zero
-        mov eax, [ebp + 20] ; velocity pointer
 
-        cmp dword [ebp - 16], 0 ; nx != 0 -> negate x velocity
+        cmp dword [rbp - 32], 0 ; nx != 0 -> negate x velocity
         je .nx_finish
-        mov dword [eax + 0], ecx
+        mov dword [rbx + 0], ecx
     .nx_finish:
 
-        cmp dword [ebp - 12], 0 ; ny != 0 -> negate y velocity
+        cmp dword [rbp - 28], 0 ; ny != 0 -> negate y velocity
         je .ny_finish
-        mov dword [eax + 4], ecx
+        mov dword [rbx + 4], ecx
     .ny_finish:
 
-        cmp dword [ebp - 8], 0 ; nz != 0 -> negate z velocity
+        cmp dword [rbp - 24], 0 ; nz != 0 -> negate z velocity
         je .finish
-        mov dword [eax + 8], ecx
+        mov dword [rbx + 8], ecx
 
     .finish:
-        mov esp, ebp
-        pop ebp
+        mov rbx, [rbp - 8]
+        mov rsp, rbp
+        pop rbp
 
         ret

@@ -2,7 +2,7 @@
 ; This file contains the splash screen code and bitmap
 ;
 
-[bits 32]
+[bits 64]
 
 %include "constants.asm"
 
@@ -15,16 +15,12 @@ section .text
     ; void show_splash()
     ; Show splash screen and wait for user to press ENTER
     show_splash:
-        push ecx
-        push esi
-        push edi
-
         mov ecx, 64000 ; 320 x 200 pixels
-        mov esi, splash_bitmap ; Source address
-        mov edi, 0xa0000 ; Destination address (VGA buffer)
+        mov rsi, splash_bitmap ; Source address
+        mov rdi, 0xa0000 ; Destination address (VGA buffer)
 
     write_pixel:
-        sub byte [esi], 0x30 ; Subtract '0' from value
+        sub byte [rsi], 0x30 ; Subtract '0' from value
         movsb
         dec ecx
         cmp ecx, 0
@@ -40,10 +36,6 @@ section .text
     wait_enter2:
         cmp byte [keys + KEY_ENTER], 0
         je wait_enter2
-
-        pop edi
-        pop esi
-        pop ecx
 
         ret
 

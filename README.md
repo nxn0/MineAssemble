@@ -70,12 +70,50 @@ Now reboot your PC and boot from USB.
 
 ### Debugging with GDB and QEMU
 
+QEMU's multiboot loader only accepts 32-bit images, so boot the flat binary
+and load the symbols from the ELF64 file:
+
 ```
-qemu-system-i368 -gdb tcp::1234 -S -kernel mineassemble.elf
-i686-pc-elf-gdb mineassemble.elf
+qemu-system-x86_64 -gdb tcp::1234 -S -kernel mineassemble.bin
+gdb mineassemble.elf
 (gdb) target remote :1234
 (gdb) continue
 ```
+
+64-bit (x86-64) port
+--------------------
+
+This fork runs the game in 64-bit long mode. GRUB still enters the kernel in
+32-bit protected mode (multiboot), so `src/init.asm` starts with a small 32-bit
+trampoline that identity maps the first 1 GB with 2 MB pages, enables PAE and
+`EFER.LME`, turns on paging and far jumps into a 64-bit code segment. From
+there on everything is 64-bit code:
+
+* All assembly uses 64-bit registers for pointers and the stack, and 64-bit
+  interrupt gates (16-byte IDT entries, `iretq`).
+* All functions (assembly and C) use the System V AMD64 calling convention:
+  integer/pointer arguments in `rdi, rsi, rdx, rcx, r8, r9`, floats and `vec3`
+  structs in `xmm` registers, 16-byte stack alignment at every call.
+* Floating point math inside the assembly still uses the x87 FPU (which is
+  fully available in long mode); values are passed between functions in SSE
+  registers as the ABI requires. SSE is enabled at boot for the C code.
+* The C code is built with `-mno-red-zone`, because interrupts share the
+  kernel stack.
+
+### Building
+
+A regular x86-64 GCC and binutils (e.g. the host toolchain on x86-64 Linux)
+plus NASM is all you need:
+
+```
+make            # mineassemble.bin (bootable) and mineassemble.elf (symbols)
+make test       # run in qemu-system-x86_64
+make iso        # bootable GRUB image
+```
+
+On other hosts, set `CC`/`LD` to an `x86_64-elf` cross toolchain, e.g.
+`make CC=x86_64-elf-gcc LD=x86_64-elf-ld`. The instructions below describe
+the original 32-bit `i686-pc-elf` toolchain.
 
 Building a cross compiler toolchain
 -----------------------------------

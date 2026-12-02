@@ -1,18 +1,20 @@
-CC=i686-pc-elf-gcc
-LD=i686-pc-elf-ld
+# Any x86-64 GCC/binutils works (e.g. the host toolchain on x86-64 Linux,
+# or an x86_64-elf cross compiler)
+CC=gcc
+LD=ld
 ASM=nasm
 
 CFLAGS:=-std=c99 -MMD
-CFLAGS+=-m32
+CFLAGS+=-m64 -mcmodel=small -mno-red-zone -fno-pie -fno-asynchronous-unwind-tables
 CFLAGS+=-g -ggdb
 CFLAGS+=-O3 -ffast-math
 CFLAGS+=-ffreestanding -nostdlib -nostdinc -fno-builtin -nostartfiles -nodefaultlibs -fno-exceptions -fno-stack-protector -static -fno-pic
 
-LDFLAGS=-m elf_i386
+LDFLAGS=-m elf_x86_64 -nostdlib -z max-page-size=0x1000 --no-warn-rwx-segments
 LDLIBS=
 
-ASMFLAGS=-felf -isrc/
-ASMFLAGS+=-g
+ASMFLAGS=-felf64 -isrc/
+ASMFLAGS+=-g -Fdwarf
 
 CSRCS=$(wildcard src/*.c)
 ASMSRCS=$(wildcard src/*.asm)
@@ -35,7 +37,7 @@ mineassemble.%: src/%.ld $(OBJS)
 # Test in QEMU
 
 test: mineassemble.bin
-	qemu-system-i386 -enable-kvm -kernel mineassemble.bin
+	qemu-system-x86_64 -enable-kvm -kernel mineassemble.bin
 
 .PHONY: test
 

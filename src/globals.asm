@@ -2,7 +2,7 @@
 ; This file contains all data not belonging to any particular module
 ;
 
-[bits 32]
+[bits 64]
 
 %include "constants.asm"
 
@@ -19,7 +19,7 @@ global colTolerance
 
 section .data
         ; VGA buffer address
-        vga dd 0xa0000
+        vga dq 0xa0000
 
         ; Helpful constants
         half_pi dd 1.57

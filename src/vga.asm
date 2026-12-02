@@ -2,7 +2,7 @@
 ; This file contains the VGA mode 0x13 setup and color palette
 ;
 
-[bits 32]
+[bits 64]
 
 global init_vga
 
@@ -13,23 +13,20 @@ section .text
     ; void init_vga()
     ; Initialize VGA mode (0x13)
     init_vga:
-        pushad
-
         ; Set mode
-        mov esi, mode0x13
+        mov rsi, mode0x13
         call set_regs
 
         ; Set up palette
-        mov esi, palette
+        mov rsi, palette
         call set_palette
 
         ; Clear screen
-        mov edi, 0xa0000
+        mov rdi, 0xa0000
         mov ax, 0x0000
-        mov ecx, 0x20000
+        mov rcx, 0x20000
         rep stosw
 
-        popad
         ret
 
     ; Set VGA mode
@@ -104,33 +101,26 @@ section .text
     ; void set_palette()
     ; Set palette colors
     set_palette:
-        push ax
-        push cx
-        push dx
-
         xor cx, cx
     .next_color:
         mov dx, 0x03C8
         mov al, cl
         out dx, al
         inc dx
-        mov al, byte [esi]
+        mov al, byte [rsi]
         out dx, al
-        inc esi
-        mov al, byte [esi]
+        inc rsi
+        mov al, byte [rsi]
         out dx, al
-        inc esi
-        mov al, byte [esi]
+        inc rsi
+        mov al, byte [rsi]
         out dx, al
-        inc esi
+        inc rsi
 
         inc cx
         cmp cx, 256
         jl .next_color
 
-        pop dx
-        pop cx
-        pop ax
         ret
 
 section .data

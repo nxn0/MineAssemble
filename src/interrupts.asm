@@ -1,8 +1,11 @@
 ;
 ; This file contains all interrupt related setup and interaction
 ;
+; All functions follow the System V AMD64 calling convention
+; (arguments in rdi, rsi, rdx, rcx, r8, r9; return value in rax).
+;
 
-[bits 32]
+[bits 64]
 
 global init_idt, init_pic, init_input, init_time
 
@@ -14,21 +17,19 @@ global irq8_end, irq9_end, irqA_end, irqB_end, irqC_end, irqD_end, irqE_end, irq
 
 global keys, time
 
-; C input handler
-extern handleInput
-
 section .bss
 
-    ; IDT memory
-    idt resb 0x800
+    ; IDT memory (256 entries of 16 bytes each in long mode)
+    alignb 16
+    idt resb 0x1000
 
 section .text
 
     ; void init_idt()
     ; Initialize Interrupt Descriptor Table (IDT)
     idt_ptr:
-        dw 0x800 - 1
-        dd idt
+        dw 0x1000 - 1
+        dq idt
 
     init_idt:
         lidt [idt_ptr]
@@ -59,34 +60,41 @@ section .text
         mov al, 0xFF ; Disable all IRQs
         out 0x21, al ; PIC1 data port
         mov al, 0xFF ; Disable all IRQs
-        out 0xA1, al ; PIC1 data port
+        out 0xA1, al ; PIC2 data port
 
-        push dword [spurious_interrupt_handler]
-        push 7
-        call set_irq_handler
-        add esp, 4
-        push 15
-        call set_irq_handler
-        add esp, 8
+        sub rsp, 8 ; Keep stack 16 byte aligned for calls
 
+        mov edi, 7
+        mov rsi, spurious_interrupt_handler
+        call set_irq_handler
+
+        mov edi, 15
+        mov rsi, spurious_interrupt_handler
+        call set_irq_handler
+
+        add rsp, 8
         ret
 
     ; void init_input()
     ; Initialize input handler
     init_input:
-        push dword input_handler
-        push 1
-        call set_irq_handler
-        call enable_irq
-        add esp, 8
+        sub rsp, 8
 
+        mov edi, 1
+        mov rsi, input_handler
+        call set_irq_handler
+
+        mov edi, 1
+        call enable_irq
+
+        add rsp, 8
         ret
 
     ; Interrupt handler for keyboard keys
     input_handler:
-        push eax
-        push ebx
-        push ecx
+        push rax
+        push rbx
+        push rcx
 
         ; Wait for keyboard to have scancode ready
     .kbwait:
@@ -104,7 +112,7 @@ section .text
         xor bl, 1
 
         ; Ignore repeated key presses
-        mov cl, [keys + eax]
+        mov cl, [keys + rax]
         and cl, 1
         cmp cl, 1
         jne .norepeat
@@ -117,28 +125,31 @@ section .text
         and al, 01111111b
 
         ; Store scancode for program input handler
-        mov [keys + eax], bl
+        mov [keys + rax], bl
 
     .finish:
-        pop ecx
-        pop ebx
-        pop eax
+        pop rcx
+        pop rbx
+        pop rax
 
         jmp irq1_end
 
     ; void init_time()
     ; Initialize timer handler
     init_time:
-        push dword 1000
+        sub rsp, 8
+
+        mov edi, 1000
         call set_timer_frequency
-        add esp, 4
 
-        push dword time_handler
-        push 0
+        mov edi, 0
+        mov rsi, time_handler
         call set_irq_handler
-        call enable_irq
-        add esp, 8
 
+        mov edi, 0
+        call enable_irq
+
+        add rsp, 8
         ret
 
     ; Interrupt handler for timer (fires every ms)
@@ -151,41 +162,46 @@ section .text
     ; Set IRQ0 timer frequency
     ; Must be at least ~18 Hz
     set_timer_frequency:
-        mov edx, 0
+        xor edx, edx
         mov eax, 0x123456
-        div dword [esp + 4]
-        push eax
-        call set_timer_rate
-        add esp, 4
-        ret
+        div edi
+        mov edi, eax
+        jmp set_timer_rate ; Tail call
 
     ; void set_timer_rate(int rate)
     ; Set IRQ0 timer rate
     set_timer_rate:
         mov al, 0x34 ; Channel 0 (rate generator mode)
         out 0x43, al ; PIT mode/command port
-        mov eax, [esp + 4]
+        mov eax, edi
         out 0x40, al ; PIT channel 0 data port
         mov al, ah
         out 0x40, al
         ret
 
     spurious_interrupt_handler:
-        iret
+        iretq
 
     ; void set_interrupt_handler(int index, void (*handler))
     ; Create or update IDT entry
     set_interrupt_handler:
         cli
 
-        mov ecx, [esp + 4] ; Interrupt index
-        mov ax,  [esp + 8]
-        mov [0 + idt + ecx * 8], ax ; Low word of handler address
-        mov ax, [esp + 10]
-        mov [6 + idt + ecx * 8], ax ; High word of handler address
+        mov ecx, edi
+        shl rcx, 4 ; 16 bytes per entry
+        lea rdx, [idt + rcx] ; Entry address
+
+        mov rax, rsi ; Handler address
+        mov [rdx + 0], ax ; Bits 0..15 of handler address
+        shr rax, 16
+        mov [rdx + 6], ax ; Bits 16..31 of handler address
+        shr rax, 16
+        mov [rdx + 8], eax ; Bits 32..63 of handler address
+        mov dword [rdx + 12], 0 ; Reserved
+
         mov ax, cs
-        mov [2 + idt + ecx * 8], ax ; Code segment selector
-        mov word [4 + idt + ecx * 8], 0x8E00 ; Attributes (0x8E00 = 32-bit interrupt gate)
+        mov [rdx + 2], ax ; Code segment selector
+        mov word [rdx + 4], 0x8E00 ; Attributes (0x8E00 = 64-bit interrupt gate, IST 0)
 
         sti
 
@@ -194,47 +210,41 @@ section .text
     ; void clear_interrupt_handler(int index)
     ; Remove IDT entry
     clear_interrupt_handler:
-        mov ecx, [esp + 4] ; Interrupt index
-        mov word [4 + idt + ecx * 8], 0 ; Attributes (0 = Not used)
+        mov ecx, edi
+        shl rcx, 4
+        mov word [idt + rcx + 4], 0 ; Attributes (0 = Not used)
         ret
 
     ; void set_irq_handler(int index, void (*handler))
     ; Create or update IDT entry by IRQ index
     set_irq_handler:
-        mov ecx, [esp + 4] ; Index
-        mov esi, [esp + 8] ; Handler address
-        add ecx, 0x20 ; Interrupt offset
-        push esi
-        push ecx
-        call set_interrupt_handler
-        add esp, 8
-        ret
+        add edi, 0x20 ; Interrupt offset
+        jmp set_interrupt_handler ; Tail call
 
     ; void clear_irq_handler(int irqIndex)
     ; Remove IDT entry for IRQ index
     clear_irq_handler:
-        mov ecx, [esp + 4]
-        add ecx, 0x20
-        push ecx
-        call clear_interrupt_handler
-        add esp, 4
-        ret
+        add edi, 0x20
+        jmp clear_interrupt_handler ; Tail call
 
     ; void enable_irq(int index)
     ; Enable IRQ
     enable_irq:
+        ; Select PIC1 (0x21) for IRQs 0-7 and PIC2 (0xA1) for IRQs 8-15
         mov dx, 0x21
-        mov al, [esp + 4]
+        mov eax, edi
         shl al, 4
         and al, 0x80
         add dl, al
-        mov cl, [esp + 4]
+
+        ; Clear the mask bit of this IRQ
+        mov ecx, edi
         and cl, 111b
-        mov bl, 1
-        shl bl, cl
+        mov r8b, 1
+        shl r8b, cl
+        not r8b
         in al, dx
-        not bl
-        and al, bl
+        and al, r8b
         out dx, al
         ret
 
@@ -248,11 +258,11 @@ section .text
     irq6_end:
     irq7_end:
         ; IRQs 0 to 7 are controlled by PIC1
-        push eax
+        push rax
         mov al, 0x20
         out 0x20, al
-        pop eax
-        iret
+        pop rax
+        iretq
 
     irq8_end:
     irq9_end:
@@ -263,12 +273,12 @@ section .text
     irqE_end:
     irqF_end:
         ; IRQs 8 to F are controlled by PIC2
-        push eax
+        push rax
         mov al, 0x20
         out 0xA0, al
         out 0x20, al
-        pop eax,
-        iret
+        pop rax
+        iretq
 
 section .data
 

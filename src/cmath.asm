@@ -1,26 +1,39 @@
 ;
 ; This file contains an implementation of part of the C math library
 ;
+; System V AMD64 ABI: float argument in xmm0, float result in xmm0.
+; The x87 FPU is used for the actual math, so values are moved through
+; a stack slot (no red zone use, since interrupts share this stack).
+;
 
-[bits 32]
+[bits 64]
 
 global sinf, cosf, absf
 
 section .text
     sinf:
-        fld dword [esp + 4]
+        sub rsp, 8
+        movss [rsp], xmm0
+        fld dword [rsp]
         fsin
+        fstp dword [rsp]
+        movss xmm0, [rsp]
+        add rsp, 8
         ret
 
     cosf:
-        fld dword [esp + 4]
+        sub rsp, 8
+        movss [rsp], xmm0
+        fld dword [rsp]
         fcos
+        fstp dword [rsp]
+        movss xmm0, [rsp]
+        add rsp, 8
         ret
 
     absf:
-        fld dword [esp + 4]
-        fabs
+        ; Clear the sign bit
+        mov eax, 0x7FFFFFFF
+        movd xmm1, eax
+        andps xmm0, xmm1
         ret
-
-section .data
-    temp dd 0.0

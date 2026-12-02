@@ -1,5 +1,5 @@
-OUTPUT_FORMAT("elf32-i386")
-OUTPUT_ARCH(i386)
+OUTPUT_FORMAT("elf64-x86-64")
+OUTPUT_ARCH(i386:x86-64)
 ENTRY(start)
 
 phys = 0x0100000;
@@ -12,24 +12,32 @@ SECTIONS
     {
         code = .;
         src/init.o(.text)
-        *(.text)
-        *(.rodata)
+        *(.text .text.*)
+        *(.rodata .rodata.*)
         code_end = .;
     }
 
     .data ALIGN(4096) : AT( ADDR(.data) )
     {
         data = .;
-        *(.data)
+        *(.data .data.*)
         data_end = .;
     }
 
     .bss ALIGN(4096) : AT( ADDR(.bss) )
     {
         bss = .;
-        *(.bss)
+        *(.bss .bss.*)
+        *(COMMON)
         bss_end = .;
     }
 
     end = .;
+
+    /DISCARD/ :
+    {
+        *(.eh_frame*)
+        *(.comment)
+        *(.note*)
+    }
 }

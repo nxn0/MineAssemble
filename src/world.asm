@@ -2,7 +2,7 @@
 ; This file contains all functions related to the state of the world
 ;
 
-[bits 32]
+[bits 64]
 
 %include "constants.asm"
 
@@ -20,7 +20,7 @@ section .data
     worldSX dd WORLD_SX
     worldSY dd WORLD_SY
     worldSZ dd WORLD_SZ
-    
+
     halfWorldSX dd WORLD_SX / 2
     halfWorldSY dd WORLD_SY / 2
     halfWorldSZ dd WORLD_SZ / 2
@@ -35,80 +35,79 @@ section .bss
     world_end:
 
 section .text
-    
+
     ; void init_world()
     ; Initialize default world blocks (flat grass)
     init_world:
-        push edi
-        push ebx
+        ; Callee-saved registers used as loop counters (x, y, z)
+        push r12
+        push r13
+        push r14
+
+        ; Scratch space for float conversion (keeps stack 16 byte aligned)
+        sub rsp, 16
 
         ; First initialize everything to 0
-        mov eax, world
+        mov rax, world
     .empty_world:
-        mov byte [eax], BLOCK_AIR
-        inc eax
-        cmp eax, world_end
+        mov byte [rax], BLOCK_AIR
+        inc rax
+        cmp rax, world_end
         jne .empty_world
 
         ; Now fill bottom half with dirt
         ; Loop over x, y, z and set to BLOCK_DIRT
         ; Stop when y is at WORLD_SY / 2
-        mov eax, 0
-        mov ebx, 0
-        mov ecx, 0
+        xor r12d, r12d
+        xor r13d, r13d
+        xor r14d, r14d
     .fill_x:
     .fill_y:
     .fill_z:
-        ; Caller saved (only eax is used in set_block)
-        push eax
-
         ; Set block value
-        push dword BLOCK_DIRT
-        push ecx
-        push ebx
-        push eax
+        mov edi, r12d
+        mov esi, r13d
+        mov edx, r14d
+        mov ecx, BLOCK_DIRT
         call set_block
-        add esp, 16
 
-        pop eax
-
-        inc ecx
-        cmp ecx, WORLD_SZ
+        inc r14d
+        cmp r14d, WORLD_SZ
         jne .fill_z
-        mov ecx, 0 ; Reset inner z iterator
+        xor r14d, r14d ; Reset inner z iterator
 
-        inc ebx
-        cmp ebx, WORLD_SY / 2
+        inc r13d
+        cmp r13d, WORLD_SY / 2
         jne .fill_y
-        mov ebx, 0 ; Reset inner y iterator
+        xor r13d, r13d ; Reset inner y iterator
 
-        inc eax
-        cmp eax, WORLD_SX
+        inc r12d
+        cmp r12d, WORLD_SX
         jne .fill_x
 
         ; Set initial player position
-        sub esp, 12
         fild dword [halfWorldSX]
-        fstp dword [esp + 0] ; x (worldSX / 2)
+        fstp dword [rsp + 0] ; x (worldSX / 2)
         fild dword [halfWorldSY]
         fld dword [playerHeight]
         fadd
-        fstp dword [esp + 4] ; y (worldSY / 2 + 1.8)
+        fstp dword [rsp + 4] ; y (worldSY / 2 + 1.8)
         fild dword [halfWorldSZ]
-        fstp dword [esp + 8] ; z (worldSZ / 2)
+        fstp dword [rsp + 8] ; z (worldSZ / 2)
+        movss xmm0, [rsp + 0]
+        movss xmm1, [rsp + 4]
+        movss xmm2, [rsp + 8]
         call set_pos
-        add esp, 12
 
         ; And initial view
-        sub esp, 8
-        fldz
-        fst dword [esp + 0] ; pitch (0)
-        fstp dword [esp + 4] ; yaw (0)
+        xorps xmm0, xmm0 ; pitch (0)
+        xorps xmm1, xmm1 ; yaw (0)
         call set_view
-        add esp, 8
 
-        pop ebx
-        pop edi
+        add rsp, 16
+        pop r14
+        pop r13
+        pop r12
 
         ret
 
@@ -119,15 +118,15 @@ section .text
         ; worldSZ can be factorized out to produce:
         ; (x * worldSY + y) * worldSZ + z
 
-        mov eax, [esp + 4] ; x
-        mul dword [worldSY]
-        add eax, [esp + 8] ; y
-        mul dword [worldSZ]
-        add eax, [esp + 12] ; z
+        mov eax, edi ; x
+        imul eax, [worldSY]
+        add eax, esi ; y
+        imul eax, [worldSZ]
+        add eax, edx ; z
 
         ; Retrieve from world array;
-        ; The other 3 bytes of eax are also zero'd
-        movzx eax, byte [eax + world]
+        ; The upper bytes of rax are also zero'd
+        movzx eax, byte [rax + world]
 
         ret
 
@@ -138,14 +137,13 @@ section .text
         ; worldSZ can be factorized out to produce:
         ; (x * worldSY + y) * worldSZ + z
 
-        mov eax, [esp + 4] ; x
-        mul dword [worldSY]
-        add eax, [esp + 8] ; y
-        mul dword [worldSZ]
-        add eax, [esp + 12] ; z
+        mov eax, edi ; x
+        imul eax, [worldSY]
+        add eax, esi ; y
+        imul eax, [worldSZ]
+        add eax, edx ; z
 
         ; Assign to world array
-        mov edx, [esp + 16] ; type (can't mov from memory -> memory)
-        mov byte [eax + world], dl
+        mov byte [rax + world], cl ; type
 
         ret
